@@ -1,0 +1,77 @@
+version: '3.8'
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: prueba_back_app
+    container_name: prueba_back_app
+    restart: unless-stopped
+    working_dir: /var/www
+    volumes:
+      - ./:/var/www
+    networks:
+      - laravel
+    depends_on:
+      - db
+    # --- AQUÍ ESTÁ LA MAGIA DE LA AUTOMATIZACIÓN ---
+    command: >
+      sh -c "
+        if [ ! -f artisan ]; then
+            echo '⚡ Instalando Laravel 10... por favor espera unos minutos...';
+            composer create-project laravel/laravel /tmp/temp_app;
+            cp -r /tmp/temp_app/. /var/www/;
+            rm -rf /tmp/temp_app;
+            
+            echo '🔧 Configurando entorno...';
+            cp .env.example .env;
+            php artisan key:generate;
+            
+            # Ajuste automático de la base de datos en el .env
+            sed -i 's/DB_HOST=127.0.0.1/DB_HOST=db/g' .env;
+            sed -i 's/DB_PASSWORD=/DB_PASSWORD=root/g' .env;
+            sed -i 's/DB_DATABASE=laravel/DB_DATABASE=prueba_back/g' .env;
+
+            # Permisos
+            chmod -R 777 storage bootstrap/cache;
+            
+            echo '✅ ¡Laravel instalado y configurado!';
+        fi;
+        docker-php-entrypoint php-fpm"
+    # -----------------------------------------------
+
+  nginx:
+    image: nginx:alpine
+    container_name: prueba_back_nginx
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - ./:/var/www
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf
+    networks:
+      - laravel
+    depends_on:
+      - app
+
+  db:
+    image: mysql:8.0
+    container_name: prueba_back_db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: prueba_back
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3306:3306"
+    volumes:
+      - dbdata:/var/lib/mysql
+    networks:
+      - laravel
+
+networks:
+  laravel:
+    driver: bridge
+
+volumes:
+  dbdata:
+    driver: local
